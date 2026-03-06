@@ -1,0 +1,27 @@
+{
+  "routing": {
+    "confidence_threshold": 0.7,
+    "timeout_ms": 500,
+    "fallback_agent": "agent-llm"
+  },
+  "rules": [
+    {
+      "agent_id": "agent-rag",
+      "keywords": ["база знаний", "документ", "регламент", "фстэк", "политика"],
+      "patterns": ["\\d{4}-\\d{2}-\\d{2}", "приказ \\w+"],
+      "priority": 10
+    },
+    {
+      "agent_id": "agent-atlassian",
+      "keywords": ["confluence", "jira", "задача", "тикет", "статья"],
+      "patterns": ["confluence\\.\\w+\\.ru", "JIRA-\\d+"],
+      "priority": 20
+    },
+    {
+      "agent_id": "agent-web-search",
+      "keywords": ["поиск", "веб", "интернет", "web search"],
+      "patterns": [],
+      "priority": 5
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+# Не копировать в образ
+.git
+.gitignore
+.env
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+.coverage
+htmlcov
+*.egg-info
+.idea
+.vscode
+*.md
+tests

@@ -1,0 +1,29 @@
+[project]
+name = "ai-agent-backend"
+version = "0.1.0"
+description = "API Gateway for AI Agent System"
+requires-python = ">=3.11"
+
+[tool.black]
+target-version = ["py311"]
+line-length = 100
+include = '\.pyi?$'
+extend-exclude = '''
+/(
+  # default
+  \.eggs
+  | \.git
+  | \.hg
+  | \.mypy_cache
+  | \.tox
+  | \.venv
+  | build
+  | dist
+  | migrations/versions
+)/
+'''
+
+[tool.isort]
+profile = "black"
+line_length = 100
+skip = [".venv", "migrations/versions"]
