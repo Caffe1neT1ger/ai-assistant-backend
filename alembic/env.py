@@ -23,6 +23,7 @@ from shared.models.base import Base
 from shared.models import (  # noqa: F401 — регистрация в Base.metadata
     AgentConfig,
     AuditLog,
+    AuthSession,
     ChatSession,
     Message,
     RoutingRule,

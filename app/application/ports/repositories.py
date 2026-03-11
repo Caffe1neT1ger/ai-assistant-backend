@@ -66,6 +66,24 @@ class MessageRepository(Protocol):
     ) -> list[Any]:
         ...
 
+    async def list_by_ids(self, session_id: UUID, message_ids: list[UUID]) -> list[Any]:
+        """Сообщения сессии с id из списка (для bookmarks), по created_at asc."""
+        ...
+
+
+@runtime_checkable
+class MessageBookmarkRepository(Protocol):
+    """Закладки на сообщения (план 4.3, memory_mode=bookmarks)."""
+
+    async def list_message_ids(self, session_id: UUID) -> list[UUID]:
+        ...
+
+    async def add(self, session_id: UUID, message_id: UUID, label: str | None = None) -> None:
+        ...
+
+    async def remove(self, session_id: UUID, message_id: UUID) -> None:
+        ...
+
 
 @runtime_checkable
 class UserRepository(Protocol):
@@ -124,6 +142,10 @@ class AgentConfigRepository(Protocol):
 
     async def get_by_agent_id_any(self, agent_id: str) -> Any | None:
         """Агент по agent_id без фильтра is_enabled (для admin)."""
+        ...
+
+    async def count_by_agent_type(self, agent_type: str, exclude_id: Any | None = None) -> int:
+        """Количество агентов с данным типом (для ограничения один master, один llm). exclude_id — UUID агента, не учитывать при подсчёте (для PATCH)."""
         ...
 
     async def create_agent(self, **kwargs: Any) -> Any:

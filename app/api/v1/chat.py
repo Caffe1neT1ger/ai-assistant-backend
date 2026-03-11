@@ -71,6 +71,7 @@ def _session_to_response(s: ChatSession) -> SessionResponse:
     now = datetime.now(timezone.utc)
     created_at = s.created_at if s.created_at is not None else now
     updated_at = s.updated_at if s.updated_at is not None else now
+    memory_mode = getattr(s, "memory_mode", None) or "simple"
     return SessionResponse(
         id=s.id,
         user_id=s.user_id,
@@ -84,6 +85,7 @@ def _session_to_response(s: ChatSession) -> SessionResponse:
         context_size=context_size,
         streaming=streaming,
         is_favorite=getattr(s, "is_favorite", False),
+        memory_mode=memory_mode,
         created_at=created_at,
         updated_at=updated_at,
     )
@@ -135,9 +137,11 @@ async def create_session(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Session limit reached (max {MAX_SESSIONS_PER_USER} per user)",
         )
+    raw_title = (body.title or "Новая сессия").strip()
+    title = raw_title[:150] if raw_title else "Новая сессия"
     session = ChatSession(
         user_id=current_user.id,
-        title=body.title or "Новая сессия",
+        title=title,
     )
     db.add(session)
     await db.flush()
@@ -161,7 +165,8 @@ async def update_session(
 ):
     """Обновление title и настроек сессии (6.1)."""
     if body.title is not None:
-        session.title = body.title
+        raw_title = body.title.strip()
+        session.title = (raw_title[:150] if raw_title else "Новая сессия")
     if body.is_favorite is not None:
         session.is_favorite = body.is_favorite
     if body.temperature is not None:
@@ -176,9 +181,22 @@ async def update_session(
         session.context_size = body.context_size
     if body.streaming is not None:
         session.streaming = body.streaming
+    if body.memory_mode is not None:
+        session.memory_mode = body.memory_mode
     await db.commit()
     await db.refresh(session)
     return _session_to_response(session)
+
+
+@router.post("/sessions/{session_id}/memory/clear", status_code=status.HTTP_204_NO_CONTENT)
+async def clear_memory(
+    session: ChatSession = Depends(get_session_for_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Очистить память: следующий запрос будет без контекста (план 4.3)."""
+    session.skip_context_once = True
+    await db.commit()
+    return None
 
 
 @router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -334,6 +352,7 @@ async def get_session_settings(
         model=session.model,
         context_size=session.context_size,
         streaming=session.streaming,
+        memory_mode=getattr(session, "memory_mode", "simple"),
     )
 
 
@@ -365,6 +384,8 @@ async def update_session_settings(
         session.context_size = body.context_size
     if body.streaming is not None:
         session.streaming = body.streaming
+    if body.memory_mode is not None:
+        session.memory_mode = body.memory_mode
     await db.commit()
     return SessionSettingsResponse(
         temperature=session.temperature,
@@ -374,4 +395,5 @@ async def update_session_settings(
         model=session.model,
         context_size=session.context_size,
         streaming=session.streaming,
+        memory_mode=getattr(session, "memory_mode", "simple"),
     )

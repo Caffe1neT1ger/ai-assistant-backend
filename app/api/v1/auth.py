@@ -1,7 +1,8 @@
-"""Эндпоинты аутентификации (раздел 4.3): register, login, refresh, logout по 8.1 и 3.1."""
+"""Эндпоинты аутентификации (4.3, 8.1): register, login, refresh, logout.
+Access token — только в HttpOnly cookie; refresh не отдаём клиенту (сессия в БД)."""
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.di import (
@@ -21,13 +22,52 @@ from shared.models.user import User
 from shared.schemas.auth import (
     LoginRequest,
     RegisterRequest,
-    RefreshRequest,
     TokenResponse,
     UserResponse,
 )
 
 router = APIRouter()
 _settings = get_settings()
+
+
+def _access_cookie_max_age() -> int:
+    return _settings.security.access_token_expire_minutes * 60
+
+
+def _session_cookie_max_age() -> int:
+    return _settings.security.refresh_token_expire_days * 86400
+
+
+def _set_access_cookie(response: Response, access_token: str) -> None:
+    response.set_cookie(
+        key=_settings.security.access_cookie_name,
+        value=access_token,
+        max_age=_access_cookie_max_age(),
+        httponly=_settings.security.access_cookie_http_only,
+        secure=_settings.security.access_cookie_secure,
+        samesite=_settings.security.access_cookie_same_site,
+        path="/",
+    )
+
+
+def _set_session_cookie(response: Response, session_id: str) -> None:
+    response.set_cookie(
+        key=_settings.security.session_cookie_name,
+        value=session_id,
+        max_age=_session_cookie_max_age(),
+        httponly=_settings.security.session_cookie_http_only,
+        secure=_settings.security.session_cookie_secure,
+        samesite=_settings.security.session_cookie_same_site,
+        path="/",
+    )
+
+
+def _clear_auth_cookies(response: Response) -> None:
+    for key, opts in [
+        (_settings.security.access_cookie_name, _settings.security.access_cookie_same_site),
+        (_settings.security.session_cookie_name, _settings.security.session_cookie_same_site),
+    ]:
+        response.delete_cookie(key=key, path="/", httponly=True, samesite=opts)
 
 
 def _user_to_response(user: User) -> UserResponse:
@@ -58,12 +98,13 @@ async def register(
 async def login(
     body: LoginRequest,
     request: Request,
+    response: Response,
     db: AsyncSession = Depends(get_db),
     use_case: LoginUseCase = Depends(get_login_use_case),
 ) -> TokenResponse:
-    """Вход: проверка пароля; выдача access_token, refresh_token, token_type, expires_in (8.1)."""
+    """Вход: access и session_id только в HttpOnly cookie; в теле токенов не отдаём."""
     try:
-        access, refresh, expires_in, user_id = await use_case.execute(body)
+        access, session_id, expires_in, user_id = await use_case.execute(body)
     except HTTPException as e:
         await log_action(
             db=db,
@@ -85,9 +126,11 @@ async def login(
         request=request,
     )
     await db.commit()
+    _set_access_cookie(response, access)
+    _set_session_cookie(response, session_id)
     return TokenResponse(
-        access_token=access,
-        refresh_token=refresh,
+        access_token="",
+        refresh_token="",
         token_type="bearer",
         expires_in=expires_in,
     )
@@ -95,20 +138,29 @@ async def login(
 
 @router.post("/refresh", response_model=TokenResponse)
 async def refresh(
-    body: RefreshRequest,
+    request: Request,
+    response: Response,
     use_case: RefreshUseCase = Depends(get_refresh_use_case),
 ) -> TokenResponse:
-    """Обновление токена: приём refresh_token; выдача новой пары токенов (4.3)."""
-    access, refresh, expires_in = await use_case.execute(body)
+    """Обновление: session_id из HttpOnly cookie; новый access только в cookie. Refresh на клиент не отдаём."""
+    session_id = request.cookies.get(_settings.security.session_cookie_name)
+    if not session_id:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session required (cookie)",
+        )
+    access, expires_in = await use_case.execute(session_id)
+    _set_access_cookie(response, access)
     return TokenResponse(
-        access_token=access,
-        refresh_token=refresh,
+        access_token="",
+        refresh_token="",
         token_type="bearer",
         expires_in=expires_in,
     )
 
 
 @router.post("/logout", status_code=status.HTTP_200_OK)
-async def logout():
-    """Выход: 200; при необходимости — blacklist refresh в Redis (4.3)."""
+async def logout(response: Response):
+    """Выход: очистка access и session cookie (4.3)."""
+    _clear_auth_cookies(response)
     return {"message": "Logged out"}

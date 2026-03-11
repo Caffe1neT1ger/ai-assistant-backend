@@ -15,6 +15,7 @@ from app.application.ports.repositories import (
 )
 from app.domain.exceptions import AgentProtectedError
 from app.infrastructure.persistence.models import AuditLog
+from shared.models.agent import AGENT_TYPE_LLM, AGENT_TYPE_MASTER
 from shared.models.user import User
 
 
@@ -34,7 +35,7 @@ class AdminListAgentsUseCase:
                     "id": str(a.id),
                     "agent_id": a.agent_id,
                     "name": a.name,
-                    "type": a.agent_type or "external",
+                    "type": a.agent_type,
                     "description": a.description,
                     "is_enabled": a.is_enabled,
                     "is_protected": getattr(a, "is_protected", False),
@@ -123,7 +124,7 @@ class AdminGetAgentUseCase:
             "id": str(agent.id),
             "agent_id": agent.agent_id,
             "name": agent.name,
-            "type": agent.agent_type or "external",
+            "type": agent.agent_type,
             "description": agent.description,
             "is_enabled": agent.is_enabled,
             "is_protected": getattr(agent, "is_protected", False),
@@ -144,11 +145,18 @@ class AdminCreateAgentUseCase:
         existing = await self._repo.get_by_agent_id_any(payload["agent_id"])
         if existing:
             raise ValueError(f"Agent with agent_id {payload['agent_id']!r} already exists")
+        agent_type = payload.get("agent_type")
+        if agent_type in (AGENT_TYPE_MASTER, AGENT_TYPE_LLM):
+            n = await self._repo.count_by_agent_type(agent_type)
+            if n >= 1:
+                raise ValueError(
+                    "Only one master-agent and one llm-agent are allowed in the system."
+                )
         agent = await self._repo.create_agent(
             agent_id=payload["agent_id"],
             name=payload["name"],
             description=payload.get("description"),
-            agent_type=payload.get("agent_type"),
+            agent_type=payload["agent_type"],
             is_enabled=payload.get("is_enabled", True),
             is_protected=payload.get("is_protected", False),
             category=payload.get("category"),
@@ -174,6 +182,14 @@ class AdminUpdateAgentUseCase:
         agent = await self._repo.get_by_id(id)
         if not agent:
             return None
+        if "agent_type" in payload and payload["agent_type"] is not None:
+            new_type = payload["agent_type"]
+            if new_type in (AGENT_TYPE_MASTER, AGENT_TYPE_LLM):
+                n = await self._repo.count_by_agent_type(new_type, exclude_id=id)
+                if n >= 1:
+                    raise ValueError(
+                        "Only one master-agent and one llm-agent are allowed in the system."
+                    )
         for key in (
             "name",
             "description",

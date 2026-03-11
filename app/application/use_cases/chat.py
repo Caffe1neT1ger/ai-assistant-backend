@@ -12,11 +12,13 @@ from uuid import UUID
 from app.application.ports.agent_invoker import AgentInvokerPort
 from app.application.ports.repositories import (
     AgentConfigRepository,
+    MessageBookmarkRepository,
     MessageRepository,
     SessionRepository,
 )
 from app.application.services.master_routing import MasterRoutingService
 from app.domain.exceptions import SessionNotFoundError
+from shared.schemas.chat import CONTEXT_MESSAGES_LIMIT_MAX
 
 DELEGATEABLE_MASTER_IDS = {"agent-master", "agent-llm"}
 
@@ -52,12 +54,14 @@ class SendMessageUseCase:
         routing_service: MasterRoutingService,
         agent_invoker: AgentInvokerPort,
         agent_repo: AgentConfigRepository,
+        bookmark_repo: MessageBookmarkRepository | None = None,
     ) -> None:
         self._session_repo = session_repo
         self._message_repo = message_repo
         self._routing = routing_service
         self._invoker = agent_invoker
         self._agent_repo = agent_repo
+        self._bookmark_repo = bookmark_repo
 
     def _delegateable_agents_for_route(self, agents: list[Any]) -> list[dict]:
         """Список агентов с service_url, кроме master и llm, для mode=route."""
@@ -74,18 +78,28 @@ class SendMessageUseCase:
     async def _build_effective_options(
         self, session: Any, agent_id: str, options: dict | None
     ) -> dict:
-        """Собирает options с system_prompt: default_system_prompt агента + system_prompt сессии (ТЗ п.3)."""
+        """Собирает options: system_prompt агента + сессии; max_tokens, temperature, model из конфига агента (чтобы ответ не обрезался)."""
         agent = await self._agent_repo.get_by_agent_id(agent_id)
-        base = ""
-        if agent and getattr(agent, "config", None):
-            base = (agent.config or {}).get("default_system_prompt") or ""
+        config = (agent.config or {}) if agent else {}
+        base = config.get("default_system_prompt") or ""
         user_part = (getattr(session, "system_prompt", None) or "").strip()
         if user_part:
             base = (base.strip() + "\n\n" + user_part).strip() if base else user_part
         out = dict(options or {})
         if base:
             out["system_prompt"] = base
+        # Передаём max_tokens/temperature/model из конфига агента, чтобы LLM и др. не обрезали ответ
+        if config.get("max_tokens") is not None:
+            out.setdefault("max_tokens", config["max_tokens"])
+        if config.get("temperature") is not None:
+            out.setdefault("temperature", config["temperature"])
+        if config.get("default_model"):
+            out.setdefault("model", config["default_model"])
         return out
+
+    def _build_context(self, messages: list[Any]) -> list[dict]:
+        """Сборка контекста для агента: список {role, content} (план 4.2)."""
+        return [{"role": getattr(m, "role", "user"), "content": getattr(m, "content", "") or ""} for m in messages]
 
     async def execute(
         self,
@@ -99,6 +113,33 @@ class SendMessageUseCase:
         session = await self._session_repo.get_by_id_and_user(session_id, user_id)
         if not session:
             raise SessionNotFoundError("Session not found")
+
+        # План 4.3: «Очистить память» — следующий запрос без контекста
+        if getattr(session, "skip_context_once", False):
+            context = []
+            session.skip_context_once = False
+            await self._session_repo.update(session)
+        else:
+            memory_mode = getattr(session, "memory_mode", None) or "simple"
+            context_limit = min(
+                max(0, getattr(session, "context_size", None) or 5),
+                CONTEXT_MESSAGES_LIMIT_MAX,
+            )
+            context = []
+            if memory_mode == "bookmarks" and self._bookmark_repo:
+                # План 4.3: контекст = помеченные сообщения (по created_at)
+                bm_ids = await self._bookmark_repo.list_message_ids(session_id)
+                if bm_ids:
+                    messages = await self._message_repo.list_by_ids(session_id, bm_ids)
+                    context = self._build_context(messages)
+                # при отсутствии закладок контекст пустой
+            elif context_limit > 0:
+                total = await self._message_repo.count_by_session(session_id)
+                offset = max(0, total - context_limit)
+                recent = await self._message_repo.list_by_session(
+                    session_id, offset=offset, limit=context_limit
+                )
+                context = self._build_context(recent)
 
         user_msg = await self._message_repo.create(
             session_id=session.id,
@@ -129,15 +170,19 @@ class SendMessageUseCase:
                 master_prompt = (master_prompt.strip() + "\n\n" + extra).strip() or master_prompt
             all_enabled = await self._agent_repo.list_enabled()
             delegateable = self._delegateable_agents_for_route(all_enabled)
+            llm_agent = await self._agent_repo.get_by_agent_id("agent-llm")
+            llm_config = (llm_agent.config or {}) if llm_agent else {}
             route_options = {
                 **(options or {}),
                 "mode": "route",
                 "agents": delegateable,
                 "system_prompt": master_prompt,
+                "max_tokens": llm_config.get("max_tokens", 4096),
+                "temperature": llm_config.get("temperature", 0.3),
             }
             try:
                 full = await self._invoker.invoke_full_response(
-                    "agent-llm", message, route_options
+                    "agent-llm", message, route_options, context=context
                 )
                 route = (full.get("metadata") or {}).get("route") or {}
                 chosen_id = route.get("agent_id")
@@ -146,7 +191,7 @@ class SendMessageUseCase:
                         session, chosen_id, options
                     )
                     assistant_text = await self._invoker.invoke(
-                        chosen_id, message, effective_opts
+                        chosen_id, message, effective_opts, context=context
                     )
                     # В metadata.agent_id сохраняем фактического исполнителя,
                     # а в used_agents — цепочку маршрутизации (router + агент).
@@ -164,7 +209,7 @@ class SendMessageUseCase:
                     session, "agent-llm", options
                 )
                 assistant_text = await self._invoker.invoke(
-                    "agent-llm", message, effective_opts
+                    "agent-llm", message, effective_opts, context=context
                 )
                 msg_metadata = {"agent_id": "agent-llm"}
         else:
@@ -172,7 +217,7 @@ class SendMessageUseCase:
                 session, target_agent_id, options
             )
             raw = await self._invoker.invoke(
-                target_agent_id, message, effective_opts
+                target_agent_id, message, effective_opts, context=context
             )
             assistant_text = _sanitize_assistant_response(raw or "")
             if not assistant_text:

@@ -55,6 +55,65 @@ def test_chat_post_message_requires_auth():
 
 @pytest.mark.integration
 @pytest.mark.asyncio
+async def test_chat_post_message_with_token_returns_assistant(
+    async_client, integration_db_user
+):
+    """POST /api/v1/chat/messages с токеном и agent_id — 200, ответ ассистента (6.2). Вызов агента подменён на fake."""
+    from app.di import get_agent_invoker
+
+    def _fake_invoker_dep(agent_repo=None):
+        return _FakeAgentInvoker()
+
+    app.dependency_overrides[get_agent_invoker] = _fake_invoker_dep
+    try:
+        token = _token()
+        r = await async_client.post(
+            "/api/v1/chat/messages",
+            json={
+                "session_id": str(INTEGRATION_SESSION_ID),
+                "message": "Привет",
+                "agent_id": "agent-llm",
+            },
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert r.status_code == 200, r.text
+        data = r.json()
+        assert data["role"] == "assistant"
+        assert "content" in data
+        assert "message_id" in data
+        assert data["session_id"] == str(INTEGRATION_SESSION_ID)
+        assert "E2E reply" in data["content"] or len(data["content"]) > 0
+    finally:
+        app.dependency_overrides.pop(get_agent_invoker, None)
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_chat_post_message_nonexistent_session_404(
+    async_client, integration_db_user
+):
+    """POST /api/v1/chat/messages с несуществующей сессией — 404 (6.2)."""
+    from app.di import get_agent_invoker
+
+    app.dependency_overrides[get_agent_invoker] = lambda agent_repo=None: _FakeAgentInvoker()
+    try:
+        token = _token()
+        r = await async_client.post(
+            "/api/v1/chat/messages",
+            json={
+                "session_id": "00000000-0000-0000-0000-000000000099",
+                "message": "Hi",
+                "agent_id": "agent-llm",
+            },
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert r.status_code == 404
+    finally:
+        app.dependency_overrides.pop(get_agent_invoker, None)
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
 async def test_get_nonexistent_session_returns_404(async_client, integration_db_user):
     """GET /api/v1/chat/sessions/{id} — чужая/несуществующая сессия 404 (6.1). Требует БД."""
     token = _token()
@@ -90,23 +149,25 @@ def test_chat_patch_session_settings_requires_auth():
 
 
 class _FakeAgentInvoker:
-    """Тестовый double AgentInvokerPort без HTTP — для интеграционного теста stream SSE."""
+    """Тестовый double AgentInvokerPort без HTTP — для интеграционных тестов chat (stream и send_message)."""
 
     async def invoke(
         self,
         agent_id: str,
         message: str,
         options: dict | None = None,
+        context: list | None = None,
     ) -> str:
-        return f"Stream: {message}"
+        return f"E2E reply to: {message}"
 
     async def invoke_full_response(
         self,
         agent_id: str,
         message: str,
         options: dict | None = None,
+        context: list | None = None,
     ) -> dict:
-        return {"response": f"Stream: {message}", "metadata": {}}
+        return {"response": f"E2E reply to: {message}", "metadata": {}}
 
 
 @pytest.mark.integration

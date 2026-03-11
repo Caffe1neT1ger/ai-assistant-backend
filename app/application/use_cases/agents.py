@@ -38,7 +38,7 @@ class ListAgentsUseCase:
             AgentListItem(
                 id=a.agent_id,
                 name=a.name,
-                type=a.agent_type or "external",
+                type=a.agent_type,
                 description=a.description,
                 icon=a.icon,
                 category=a.category,
@@ -67,7 +67,7 @@ class GetAgentUseCase:
         return AgentDetailResponse(
             id=agent.agent_id,
             name=agent.name,
-            type=agent.agent_type or "external",
+            type=agent.agent_type,
             description=agent.description,
             icon=agent.icon,
             category=agent.category,
@@ -144,7 +144,7 @@ class GetAgentModelsUseCase:
                 detail="Agent not available for your role",
             )
         agent_type = (agent.agent_type or "").lower()
-        if agent_type not in ("llm", "rag"):
+        if agent_type not in ("llm-agent", "external-rag-agent"):
             return []
         if not agent.config or not isinstance(agent.config, dict):
             return []

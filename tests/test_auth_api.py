@@ -63,12 +63,11 @@ async def test_register_success():
 
 @pytest.mark.asyncio
 async def test_login_returns_tokens():
-    """Login с верными данными — 200 и access_token, refresh_token."""
+    """Login — 200; access и session_id в Set-Cookie (HttpOnly), в теле — expires_in."""
     async with AsyncClient(
         transport=ASGITransport(app=app),
         base_url="http://test",
     ) as client:
-        # Сначала регистрация
         await client.post(
             "/api/v1/auth/register",
             json={"email": "loginuser@test.local", "name": "Login", "password": "pass1234"},
@@ -79,10 +78,13 @@ async def test_login_returns_tokens():
         )
     if r.status_code == 200:
         data = r.json()
-        assert "access_token" in data
-        assert "refresh_token" in data
         assert data.get("token_type") == "bearer"
         assert data.get("expires_in") > 0
+        assert "access_token" in data
+        assert "refresh_token" in data
+        # Токены только в Set-Cookie (access_token, session_id)
+        header_str = str(r.headers).lower()
+        assert "access_token=" in header_str or "session_id=" in header_str
 
 
 def test_login_invalid_password_401():

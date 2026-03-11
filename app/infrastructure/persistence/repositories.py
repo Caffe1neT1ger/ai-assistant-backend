@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.application.ports.repositories import (
     AgentConfigRepository,
     AuditLogRepository,
+    MessageBookmarkRepository,
     MessageRepository,
     RoutingRuleRepository,
     SessionRepository,
@@ -115,12 +116,54 @@ class SqlAlchemyMessageRepository(MessageRepository):
         result = await self._db.execute(
             select(models.Message)
             .where(models.Message.session_id == session_id)
-            .order_by(models.Message.created_at.asc())
+            .order_by(models.Message.created_at.asc(), models.Message.id.asc())
             .offset(offset)
             .limit(limit)
         )
         messages: Sequence[Any] = result.scalars().all()
         return list(messages)
+
+    async def list_by_ids(self, session_id: UUID, message_ids: list[UUID]) -> list[Any]:
+        if not message_ids:
+            return []
+        result = await self._db.execute(
+            select(models.Message)
+            .where(
+                models.Message.session_id == session_id,
+                models.Message.id.in_(message_ids),
+            )
+            .order_by(models.Message.created_at.asc())
+        )
+        messages: Sequence[Any] = result.scalars().all()
+        return list(messages)
+
+
+class SqlAlchemyMessageBookmarkRepository(MessageBookmarkRepository):
+    def __init__(self, db: AsyncSession) -> None:
+        self._db = db
+
+    async def list_message_ids(self, session_id: UUID) -> list[UUID]:
+        result = await self._db.execute(
+            select(models.MessageBookmark.message_id).where(
+                models.MessageBookmark.session_id == session_id
+            )
+        )
+        return list(result.scalars().all())
+
+    async def add(self, session_id: UUID, message_id: UUID, label: str | None = None) -> None:
+        b = models.MessageBookmark(session_id=session_id, message_id=message_id, label=label)
+        self._db.add(b)
+
+    async def remove(self, session_id: UUID, message_id: UUID) -> None:
+        result = await self._db.execute(
+            select(models.MessageBookmark).where(
+                models.MessageBookmark.session_id == session_id,
+                models.MessageBookmark.message_id == message_id,
+            )
+        )
+        row = result.scalar_one_or_none()
+        if row:
+            await self._db.delete(row)
 
 
 class SqlAlchemyUserRepository(UserRepository):
@@ -231,6 +274,15 @@ class SqlAlchemyAgentConfigRepository(AgentConfigRepository):
             select(models.AgentConfig).where(models.AgentConfig.agent_id == agent_id)
         )
         return result.scalar_one_or_none()
+
+    async def count_by_agent_type(self, agent_type: str, exclude_id: Any | None = None) -> int:
+        q = select(func.count()).select_from(models.AgentConfig).where(
+            models.AgentConfig.agent_type == agent_type
+        )
+        if exclude_id is not None:
+            q = q.where(models.AgentConfig.id != exclude_id)
+        r = await self._db.execute(q)
+        return int(r.scalar() or 0)
 
     async def create_agent(self, **kwargs: Any) -> Any:
         agent = models.AgentConfig(**kwargs)

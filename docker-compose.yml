@@ -51,7 +51,11 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: ai-agent-backend
+    networks:
+      - default
+      - agents
     environment:
+      CONFIG_DIR: /app/config
       DATABASE_URL: postgresql+asyncpg://admin:password@postgres:5432/digital_assistant
       REDIS_URL: redis://redis:6379/0
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
@@ -66,6 +70,8 @@ services:
         required: false
     ports:
       - "8005:8000"
+    volumes:
+      - ./config:/app/config:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -74,6 +80,10 @@ services:
       rabbitmq:
         condition: service_healthy
     restart: unless-stopped
+
+networks:
+  agents:
+    external: true
 
 volumes:
   postgres_data:

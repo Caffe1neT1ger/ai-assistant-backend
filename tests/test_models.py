@@ -43,7 +43,7 @@ def test_chat_session_and_message_relations():
 
 
 def test_agent_config_and_routing_rule():
-    a = AgentConfig(agent_id="agent-llm", name="LLM", agent_type="llm")
+    a = AgentConfig(agent_id="agent-llm", name="LLM", agent_type="llm-agent")
     r = RoutingRule(agent_id=a.id if a.id else uuid4(), agent=a, keywords=["test"])
     assert (r.confidence_threshold or 0.7) == 0.7
     assert r.keywords == ["test"]

@@ -17,21 +17,29 @@ from prometheus_client import Counter, Histogram, make_asgi_app
 from app.api.v1 import api_router
 from shared.core.config import get_settings
 from shared.core.database import async_session_factory
-from shared.core.agents_loader import get_cached_agents_file, sync_agents_to_db
+from shared.core.agents_loader import sync_agents_to_db, _config_dir
+from shared.core.seed import seed_admin
+from shared.core.logging_config import configure_logging, request_id_ctx
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
+configure_logging(log_format=settings.log_format, log_level=settings.log_level)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Старт: синхронизация агентов из config в БД (7.2)."""
-    if get_cached_agents_file():
-        try:
-            async with async_session_factory() as db:
-                await sync_agents_to_db(db)
-        except Exception as e:
-            logger.warning("Agents sync on startup failed: %s", e)
+    """Старт: сидинг админа (идемпотентно), синхронизация агентов из config в БД (7.2)."""
+    try:
+        async with async_session_factory() as db:
+            await seed_admin(db)
+    except Exception as e:
+        logger.warning("Seed admin on startup failed: %s", e)
+    try:
+        async with async_session_factory() as db:
+            await sync_agents_to_db(db, config_dir=_config_dir())
+    except Exception as e:
+        logger.warning("Agents sync on startup failed: %s", e)
     yield
     # shutdown: nothing
 
@@ -120,11 +128,15 @@ async def generic_exception_handler(request: Request, exc: Exception) -> JSONRes
 
 @app.middleware("http")
 async def add_request_id(request: Request, call_next):
-    """X-Request-ID для трейсинга (3.3)."""
+    """X-Request-ID для трейсинга (3.3); прокидывается в структурированные логи."""
     request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
-    response = await call_next(request)
-    response.headers["X-Request-ID"] = request_id
-    return response
+    token = request_id_ctx.set(request_id)
+    try:
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request_id
+        return response
+    finally:
+        request_id_ctx.reset(token)
 
 
 @app.middleware("http")

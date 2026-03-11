@@ -12,6 +12,7 @@ from app.application.ports.agent_invoker import AgentInvokerPort
 from app.application.ports.repositories import (
     AgentConfigRepository,
     AuditLogRepository,
+    MessageBookmarkRepository,
     MessageRepository,
     SessionRepository,
     UserRepository,
@@ -55,6 +56,7 @@ from app.infrastructure.persistence.database import get_db
 from app.infrastructure.persistence.repositories import (
     SqlAlchemyAgentConfigRepository,
     SqlAlchemyAuditLogRepository,
+    SqlAlchemyMessageBookmarkRepository,
     SqlAlchemyMessageRepository,
     SqlAlchemyRoutingRuleRepository,
     SqlAlchemySessionRepository,
@@ -86,6 +88,10 @@ def get_audit_log_repository(db: AsyncSession = Depends(get_db)) -> AuditLogRepo
     return SqlAlchemyAuditLogRepository(db)
 
 
+def get_message_bookmark_repository(db: AsyncSession = Depends(get_db)) -> MessageBookmarkRepository:
+    return SqlAlchemyMessageBookmarkRepository(db)
+
+
 def get_routing_config() -> RoutingConfigPort:
     return CachedFileRoutingConfig()
 
@@ -108,6 +114,7 @@ def get_send_message_use_case(
     routing_service: MasterRoutingService = Depends(get_master_routing_service),
     agent_invoker: AgentInvokerPort = Depends(get_agent_invoker),
     agent_repo: AgentConfigRepository = Depends(get_agent_config_repository),
+    bookmark_repo: MessageBookmarkRepository = Depends(get_message_bookmark_repository),
 ) -> SendMessageUseCase:
     return SendMessageUseCase(
         session_repo=session_repo,
@@ -115,6 +122,7 @@ def get_send_message_use_case(
         routing_service=routing_service,
         agent_invoker=agent_invoker,
         agent_repo=agent_repo,
+        bookmark_repo=bookmark_repo,
     )
 
 
@@ -129,9 +137,10 @@ def get_register_use_case(
 
 
 def get_login_use_case(
+    db: AsyncSession = Depends(get_db),
     user_repo: UserRepository = Depends(get_user_repository),
 ) -> LoginUseCase:
-    return LoginUseCase(user_repo=user_repo)
+    return LoginUseCase(db=db, user_repo=user_repo)
 
 
 def get_refresh_use_case(

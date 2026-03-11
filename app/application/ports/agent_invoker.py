@@ -15,6 +15,7 @@ class AgentInvokerPort(Protocol):
         agent_id: str,
         message: str,
         options: dict | None = None,
+        context: list[dict] | None = None,
     ) -> str:
         """
         Call agent (by service_url from config); return assistant response text.
@@ -28,6 +29,7 @@ class AgentInvokerPort(Protocol):
         agent_id: str,
         message: str,
         options: dict | None = None,
+        context: list[dict] | None = None,
     ) -> dict:
         """
         Call agent and return full JSON body (response, sources, metadata).

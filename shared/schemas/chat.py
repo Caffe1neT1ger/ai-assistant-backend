@@ -12,19 +12,35 @@ class PaginatedParams(BaseModel):
 
 
 # Сессии
+MAX_SESSION_TITLE_LENGTH = 150
+
+
 class SessionCreate(BaseModel):
-    title: str | None = "Новая сессия"
+    title: str | None = Field(
+        "Новая сессия",
+        max_length=MAX_SESSION_TITLE_LENGTH,
+        description="Название сессии (до 150 символов)",
+    )
+
+
+CONTEXT_MESSAGES_LIMIT_MIN = 0
+CONTEXT_MESSAGES_LIMIT_MAX = 50
 
 
 class SessionUpdate(BaseModel):
-    title: str | None = None
+    title: str | None = Field(
+        None,
+        max_length=MAX_SESSION_TITLE_LENGTH,
+        description="Название сессии (до 150 символов)",
+    )
     is_favorite: bool | None = None
     temperature: float | None = None
     top_p: float | None = None
     system_prompt: str | None = None
     model: str | None = None
-    context_size: int | None = None
+    context_size: int | None = Field(None, ge=CONTEXT_MESSAGES_LIMIT_MIN, le=CONTEXT_MESSAGES_LIMIT_MAX)
     streaming: bool | None = None
+    memory_mode: str | None = Field(None, pattern="^(simple|bookmarks)$")
 
 
 class SessionResponse(BaseModel):
@@ -42,6 +58,7 @@ class SessionResponse(BaseModel):
     context_size: int
     streaming: bool
     is_favorite: bool = False
+    memory_mode: str = "simple"
     created_at: datetime
     updated_at: datetime
 
@@ -113,6 +130,7 @@ class SessionSettingsResponse(BaseModel):
     model: str | None
     context_size: int
     streaming: bool
+    memory_mode: str = "simple"
 
 
 class SessionSettingsUpdate(BaseModel):
@@ -123,8 +141,9 @@ class SessionSettingsUpdate(BaseModel):
         None, max_length=MAX_SYSTEM_PROMPT_LENGTH_SCHEMA
     )
     model: str | None = None
-    context_size: int | None = None
+    context_size: int | None = Field(None, ge=CONTEXT_MESSAGES_LIMIT_MIN, le=CONTEXT_MESSAGES_LIMIT_MAX)
     streaming: bool | None = None
+    memory_mode: str | None = Field(None, pattern="^(simple|bookmarks)$")
 
 
 class ModelsListResponse(BaseModel):

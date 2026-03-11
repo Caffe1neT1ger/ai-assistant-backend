@@ -5,7 +5,10 @@ Responsible only for transport-level concerns; agent selection and routing
 are handled in application layer.
 """
 
+import logging
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 from app.application.ports.agent_invoker import AgentInvokerPort
 from app.application.ports.repositories import AgentConfigRepository
@@ -32,6 +35,7 @@ class HttpAgentInvoker(AgentInvokerPort):
         agent_id: str,
         message: str,
         options: dict | None = None,
+        context: list[dict] | None = None,
     ) -> str:
         agent = await self._agent_repo.get_by_agent_id(agent_id)
         if not agent:
@@ -46,19 +50,20 @@ class HttpAgentInvoker(AgentInvokerPort):
             raise InternalSecretNotConfiguredError("INTERNAL_SERVICE_SECRET не настроен.")
 
         timeout = float(config.get("timeout", getattr(agent, "timeout", 30)))
-        # agent_id прокидывается во внутренний сервис (rag-agent, atlassian-agent и др.),
-        # чтобы он мог при необходимости маршрутизировать запрос (например, Confluence vs Jira).
-        payload = {"query": message, "context": [], "options": options or {}, "agent_id": agent_id}
+        ctx = context if context is not None else []
+        payload = {"query": message, "context": ctx, "options": options or {}, "agent_id": agent_id}
+        logger.info("Calling agent %s at %s", agent_id, service_url)
         try:
             resp = await call_agent(service_url, payload, secret, timeout=timeout)
         except InternalAgentClientError as e:
-            # 4xx/5xx или проблемы с токеном
+            logger.warning("Agent %s unreachable: %s (url=%s)", agent_id, e, service_url)
             raise InternalAgentUnavailableError(
                 f"Агент недоступен: {e!s}"
             ) from e
         except Exception as e:  # noqa: BLE001
+            logger.warning("Agent %s call failed: %s (url=%s)", agent_id, e, service_url)
             raise InternalAgentUnavailableError(
-                f"Ошибка вызова агента: {e!s}"
+                f"Ошибка вызова агента: {e!s} (url={service_url})"
             ) from e
 
         text = resp.get("response")
@@ -71,6 +76,7 @@ class HttpAgentInvoker(AgentInvokerPort):
         agent_id: str,
         message: str,
         options: dict | None = None,
+        context: list[dict] | None = None,
     ) -> dict:
         """Вызов агента с возвратом полного JSON (response, sources, metadata)."""
         agent = await self._agent_repo.get_by_agent_id(agent_id)
@@ -86,15 +92,19 @@ class HttpAgentInvoker(AgentInvokerPort):
             raise InternalSecretNotConfiguredError("INTERNAL_SERVICE_SECRET не настроен.")
 
         timeout = float(config.get("timeout", getattr(agent, "timeout", 30)))
-        payload = {"query": message, "context": [], "options": options or {}, "agent_id": agent_id}
+        ctx = context if context is not None else []
+        payload = {"query": message, "context": ctx, "options": options or {}, "agent_id": agent_id}
+        logger.info("Calling agent %s at %s (full_response)", agent_id, service_url)
         try:
             return await call_agent(service_url, payload, secret, timeout=timeout)
         except InternalAgentClientError as e:
+            logger.warning("Agent %s unreachable: %s (url=%s)", agent_id, e, service_url)
             raise InternalAgentUnavailableError(
                 f"Агент недоступен: {e!s}"
             ) from e
         except Exception as e:  # noqa: BLE001
+            logger.warning("Agent %s call failed: %s (url=%s)", agent_id, e, service_url)
             raise InternalAgentUnavailableError(
-                f"Ошибка вызова агента: {e!s}"
+                f"Ошибка вызова агента: {e!s} (url={service_url})"
             ) from e
 

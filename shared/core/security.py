@@ -5,7 +5,7 @@ Argon2 для паролей; JWT access/refresh; verify_token; get_current_user
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from passlib.context import CryptContext
@@ -106,15 +106,19 @@ def verify_token(token: str, require_type: str | None = None) -> dict:
 
 
 def get_current_user_payload(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(http_bearer),
 ) -> dict:
-    """Извлечение Bearer токена и возврат payload; при ошибке — 401. Только access токен."""
-    if not credentials:
+    """Токен из HttpOnly cookie (access_token) или из заголовка Authorization. Только access."""
+    token = request.cookies.get(_settings.security.access_cookie_name)
+    if not token and credentials:
+        token = credentials.credentials
+    if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Not authenticated",
         )
-    payload = verify_token(credentials.credentials, require_type="access")
+    payload = verify_token(token, require_type="access")
     if payload.get("sub") is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

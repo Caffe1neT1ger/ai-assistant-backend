@@ -2,6 +2,8 @@
 Загрузка agents.json и master_agent.json, кэш в памяти (7.1).
 Синхронизация с БД AgentConfig / RoutingRule (7.2); защищённые агенты не удаляются.
 """
+import logging
+import os
 from pathlib import Path
 from uuid import UUID
 from typing import Any
@@ -9,7 +11,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from shared.models.agent import AgentConfig, RoutingRule
+from shared.models.agent import AgentConfig, normalize_agent_type, RoutingRule
 from shared.schemas.agents_config import (
     AgentFromJson,
     AgentsFile,
@@ -17,9 +19,14 @@ from shared.schemas.agents_config import (
     RoutingRuleFromJson,
 )
 
+logger = logging.getLogger(__name__)
+
 
 def _config_dir() -> Path:
-    """Каталог config рядом с backend (или текущий)."""
+    """Каталог config: CONFIG_DIR из env (в Docker — /app/config) или рядом с backend."""
+    env_dir = os.environ.get("CONFIG_DIR")
+    if env_dir:
+        return Path(env_dir)
     p = Path(__file__).resolve().parent.parent.parent
     return p / "config"
 
@@ -66,15 +73,25 @@ def clear_agents_cache() -> None:
     _cache.clear()
 
 
-async def sync_agents_to_db(db: AsyncSession) -> None:
+async def sync_agents_to_db(db: AsyncSession, config_dir: Path | None = None) -> None:
     """
     Запись/обновление AgentConfig и RoutingRule из agents.json и master_agent.json (7.2).
+    Всегда читает файлы с диска (не кэш), чтобы при старте в БД попадали актуальные service_url.
     Защищённые агенты (is_protected) не удаляем. Остальных не трогаем — только upsert по agent_id.
     """
-    agents_data = get_cached_agents_file()
-    if not agents_data:
+    base = config_dir or _config_dir()
+    agents_path = base / "agents.json"
+    try:
+        agents_data = load_agents_file(agents_path)
+    except Exception as e:
+        logger.error("Agents sync skipped: cannot load %s: %s", agents_path, e)
         return
-    master_data = get_cached_master_file()
+    master_path = base / "master_agent.json"
+    try:
+        master_data = load_master_agent_file(master_path)
+    except Exception:
+        master_data = None
+    logger.info("Syncing agents from %s (%d agents)", agents_path, len(agents_data.agents))
 
     # agent_id (string) -> AgentConfig.id (UUID)
     agent_id_to_uuid: dict[str, str] = {}
@@ -90,7 +107,7 @@ async def sync_agents_to_db(db: AsyncSession) -> None:
         if existing:
             existing.name = a.name
             existing.description = a.description
-            existing.agent_type = a.agent_type
+            existing.agent_type = normalize_agent_type(a.agent_type)
             existing.is_enabled = a.is_enabled
             existing.category = a.category
             existing.required_roles = a.required_roles
@@ -106,7 +123,7 @@ async def sync_agents_to_db(db: AsyncSession) -> None:
                 agent_id=a.id,
                 name=a.name,
                 description=a.description,
-                agent_type=a.agent_type,
+                agent_type=normalize_agent_type(a.agent_type),
                 is_enabled=a.is_enabled,
                 is_protected=a.is_protected,
                 category=a.category,
@@ -123,6 +140,7 @@ async def sync_agents_to_db(db: AsyncSession) -> None:
 
     if not master_data or not master_data.rules:
         await db.commit()
+        logger.info("Agents synced: %d agents (no routing rules)", len(agents_data.agents))
         return
 
     # Удаляем только те правила, которые привязаны к агентам из файла и которых нет в rules
@@ -153,3 +171,4 @@ async def sync_agents_to_db(db: AsyncSession) -> None:
         )
         db.add(rr)
     await db.commit()
+    logger.info("Agents synced: %d agents, routing rules updated", len(agents_data.agents))

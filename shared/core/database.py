@@ -15,6 +15,7 @@ from shared.models.base import Base
 # Импорт моделей для регистрации в Base.metadata (для Alembic и create_all)
 from shared.models import (  # noqa: F401
     AgentConfig,
+    AuthSession,
     AuditLog,
     ChatSession,
     Message,

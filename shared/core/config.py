@@ -54,13 +54,28 @@ class RabbitMQSettings(BaseSettings):
 
 
 class SecuritySettings(BaseSettings):
-    """JWT и безопасность (2.1, 8.1)."""
+    """JWT и безопасность (2.1, 8.1). Access и session только в HttpOnly cookie; refresh только на сервере."""
     model_config = SettingsConfigDict(extra="ignore")
     secret_key: str = "change-in-production-min-32-chars"
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 7
-    # ALGORITHM из .env (2.4) — приоритет над jwt_algorithm
+    # Access token — только в HttpOnly cookie (клиент не читает)
+    access_cookie_name: str = Field("access_token", validation_alias="ACCESS_COOKIE_NAME")
+    access_cookie_http_only: bool = True
+    access_cookie_secure: bool = False  # True в production (HTTPS)
+    access_cookie_same_site: str = "lax"
+    # Session cookie — идентификатор сессии для /refresh (refresh-токен не отдаём клиенту)
+    session_cookie_name: str = Field("session_id", validation_alias="SESSION_COOKIE_NAME")
+    session_cookie_http_only: bool = True
+    session_cookie_secure: bool = False
+    session_cookie_same_site: str = "lax"
+    # Устаревшие имена (для обратной совместимости; refresh больше не в cookie)
+    refresh_cookie_name: str = Field("refresh_token", validation_alias="REFRESH_COOKIE_NAME")
+    refresh_cookie_http_only: bool = True
+    refresh_cookie_secure: bool = False
+    refresh_cookie_same_site: str = "lax"
+    # ALGORITHM из .env (2.4)
     algorithm: str | None = Field(default=None, validation_alias="ALGORITHM")
 
     @property
@@ -126,10 +141,10 @@ class CloudRuRAGSettings(BaseSettings):
 
 
 class InternalAgentsSettings(BaseSettings):
-    """Ссылки на rag-agent и atlassian-agent (2.1, 2.4)."""
+    """Секрет для вызова агентов; URL агентов берутся из БД (agent.config.service_url)."""
     model_config = SettingsConfigDict(extra="ignore")
-    atlassian_agent_url: str = "http://atlassian-agent:8001"
-    rag_service_url: str = "http://rag-agent:8002"
+    atlassian_agent_url: str = "http://atlassian-agent:8001"  # fallback для сида/примеров
+    rag_service_url: str = "http://rag-agent:8002"  # fallback для сида/примеров
     internal_service_secret: str = Field("", validation_alias="INTERNAL_SERVICE_SECRET")
 
 
@@ -160,6 +175,14 @@ class FeatureFlagsSettings(BaseSettings):
     feature_streaming_enabled: bool = True
 
 
+class ChatSettings(BaseSettings):
+    """ТЗ п.8: лимит доп. промпта Master-agent (админка / env)."""
+    model_config = SettingsConfigDict(extra="ignore")
+    max_master_additional_prompt_length: int = Field(
+        500, ge=100, le=5000, validation_alias="MAX_MASTER_ADDITIONAL_PROMPT_LENGTH"
+    )
+
+
 class AppSettings(BaseSettings):
     """Корневая конфигурация приложения."""
     model_config = SettingsConfigDict(
@@ -185,6 +208,7 @@ class AppSettings(BaseSettings):
     api_gateway: APIGatewaySettings = Field(default_factory=APIGatewaySettings)
     rate_limit: RateLimitSettings = Field(default_factory=RateLimitSettings)
     features: FeatureFlagsSettings = Field(default_factory=FeatureFlagsSettings)
+    chat: ChatSettings = Field(default_factory=ChatSettings)
 
     def model_post_init(self, __context) -> None:
         self._validate_production()
