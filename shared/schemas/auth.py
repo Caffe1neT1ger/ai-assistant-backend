@@ -23,6 +23,7 @@ class TokenResponse(BaseModel):
     refresh_token: str
     token_type: str = "bearer"
     expires_in: int  # секунды
+    mfa_required: bool = False
 
 
 class UserResponse(BaseModel):
@@ -33,6 +34,17 @@ class UserResponse(BaseModel):
     name: str | None
     role: str
     is_active: bool
+    mfa_enabled: bool
+
+
+class MFASetupResponse(BaseModel):
+    """Ответ при инициализации MFA: секрет для привязки в приложении-аутентификаторе."""
+
+    secret: str
+
+
+class MFAVerifyRequest(BaseModel):
+    code: str = Field(..., min_length=4, max_length=12)
 
 
 class UpdateMeRequest(BaseModel):

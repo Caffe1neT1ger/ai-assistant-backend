@@ -1,5 +1,6 @@
 """Эндпоинты аутентификации (4.3, 8.1): register, login, refresh, logout.
 Access token — только в HttpOnly cookie; refresh не отдаём клиенту (сессия в БД)."""
+import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -9,11 +10,13 @@ from app.di import (
     get_login_use_case,
     get_refresh_use_case,
     get_register_use_case,
+    get_mfa_verify_use_case,
 )
 from app.application.use_cases.auth import (
     LoginUseCase,
     RefreshUseCase,
     RegisterUseCase,
+    MFAVerifyUseCase,
 )
 from app.services.audit import log_action
 from shared.core.config import get_settings
@@ -24,10 +27,15 @@ from shared.schemas.auth import (
     RegisterRequest,
     TokenResponse,
     UserResponse,
+    MFASetupResponse,
+    MFAVerifyRequest,
 )
+from app.api.v1.deps import get_current_user
+from shared.core.security import generate_mfa_secret, verify_mfa_code
 
 router = APIRouter()
 _settings = get_settings()
+logger = logging.getLogger(__name__)
 
 
 def _access_cookie_max_age() -> int:
@@ -104,7 +112,7 @@ async def login(
 ) -> TokenResponse:
     """Вход: access и session_id только в HttpOnly cookie; в теле токенов не отдаём."""
     try:
-        access, session_id, expires_in, user_id = await use_case.execute(body)
+        access, session_id, expires_in, user_id, mfa_required = await use_case.execute(body)
     except HTTPException as e:
         await log_action(
             db=db,
@@ -116,23 +124,32 @@ async def login(
         )
         await db.commit()
         raise
+    except Exception as e:
+        logger.exception("Login use case failed: %s", e)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Login failed. Ensure DB migrations are applied (alembic upgrade head).",
+        ) from e
+    action = "login_mfa_required" if mfa_required else "login_success"
     await log_action(
         db=db,
         user_id=user_id,
-        action="login_success",
+        action=action,
         resource_type="user",
         resource_id=user_id,
         details={},
         request=request,
     )
     await db.commit()
-    _set_access_cookie(response, access)
+    if access:
+        _set_access_cookie(response, access)
     _set_session_cookie(response, session_id)
     return TokenResponse(
         access_token="",
         refresh_token="",
         token_type="bearer",
         expires_in=expires_in,
+        mfa_required=mfa_required,
     )
 
 
@@ -164,3 +181,104 @@ async def logout(response: Response):
     """Выход: очистка access и session cookie (4.3)."""
     _clear_auth_cookies(response)
     return {"message": "Logged out"}
+
+
+@router.post("/mfa/setup", response_model=MFASetupResponse)
+async def mfa_setup(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MFASetupResponse:
+    """Инициализация MFA для текущего пользователя: выдаёт секрет для привязки в приложении-аутентификаторе."""
+    user = current_user
+    if getattr(user, "mfa_enabled", False):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="MFA already enabled",
+        )
+    secret = generate_mfa_secret()
+    user.mfa_secret = secret
+    await db.commit()
+    return MFASetupResponse(secret=secret)
+
+
+@router.post("/mfa/enable")
+async def mfa_enable(
+    body: MFAVerifyRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Включение MFA: проверяет код для ранее выданного секрета и включает mfa_enabled."""
+    user = current_user
+    if not user.mfa_secret:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="MFA not initialized",
+        )
+    if not verify_mfa_code(user.mfa_secret, body.code):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid MFA code",
+        )
+    user.mfa_enabled = True
+    await db.commit()
+    return {"mfa_enabled": True}
+
+
+@router.post("/mfa/disable")
+async def mfa_disable(
+    body: MFAVerifyRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Отключение MFA: требует корректного кода и сбрасывает mfa_secret/mfa_enabled."""
+    user = current_user
+    if not user.mfa_enabled or not user.mfa_secret:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="MFA not enabled",
+        )
+    if not verify_mfa_code(user.mfa_secret, body.code):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid MFA code",
+        )
+    user.mfa_enabled = False
+    user.mfa_secret = None
+    await db.commit()
+    return {"mfa_enabled": False}
+
+
+@router.post("/mfa/verify", response_model=TokenResponse)
+async def mfa_verify(
+    body: MFAVerifyRequest,
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    use_case: MFAVerifyUseCase = Depends(get_mfa_verify_use_case),
+):
+    """Подтверждение MFA после login: по session_id из cookie и коду выдаёт access в HttpOnly cookie."""
+    session_id = request.cookies.get(_settings.security.session_cookie_name)
+    if not session_id:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session required (cookie)",
+        )
+    access, expires_in, user_id = await use_case.execute(session_id, body.code)
+    _set_access_cookie(response, access)
+    await log_action(
+        db=db,
+        user_id=user_id,
+        action="login_mfa_success",
+        resource_type="user",
+        resource_id=user_id,
+        details={},
+        request=request,
+    )
+    await db.commit()
+    return TokenResponse(
+        access_token="",
+        refresh_token="",
+        token_type="bearer",
+        expires_in=expires_in,
+        mfa_required=False,
+    )

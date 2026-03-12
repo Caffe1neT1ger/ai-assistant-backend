@@ -3,6 +3,7 @@
 Argon2 для паролей; JWT access/refresh; verify_token; get_current_user; require_role.
 """
 from datetime import datetime, timedelta, timezone
+import secrets
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request, status
@@ -11,6 +12,11 @@ from jose import JWTError, jwt
 from passlib.context import CryptContext
 
 from shared.core.config import get_settings
+
+try:
+    import pyotp  # type: ignore[import]
+except Exception:  # pragma: no cover - optional dependency fallback
+    pyotp = None
 
 # Argon2 по плану 4.1 и ТЗ
 pwd_context = CryptContext(schemes=["argon2"], deprecated="auto")
@@ -30,6 +36,28 @@ def verify_password(plain_password: str, hashed_password: str | None) -> bool:
     if not hashed_password:
         return False
     return pwd_context.verify(plain_password, hashed_password)
+
+
+def generate_mfa_secret() -> str:
+    """
+    Генерирует секрет для TOTP-MFA.
+    Если pyotp недоступен, возвращает случайную hex-строку (для отладки).
+    """
+    if pyotp is not None:
+        return pyotp.random_base32()  # type: ignore[no-any-return]
+    return secrets.token_hex(16)
+
+
+def verify_mfa_code(secret: str | None, code: str | None) -> bool:
+    """Проверяет TOTP-код для заданного секрета; при отсутствии pyotp всегда False."""
+    if pyotp is None or not secret or not code:
+        return False
+    try:
+        totp = pyotp.TOTP(secret)  # type: ignore[call-arg]
+        # Допускаем небольшое окно по времени
+        return bool(totp.verify(code, valid_window=1))
+    except Exception:
+        return False
 
 
 def create_access_token(

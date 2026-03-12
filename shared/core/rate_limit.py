@@ -35,8 +35,18 @@ async def rate_limit_middleware(request: Request, call_next: Callable) -> Respon
     redis = _get_redis()
     if redis is None:
         return await call_next(request)
-    key = f"rl:{request.client.host if request.client else 'unknown'}"
-    limit = getattr(_settings.rate_limit, "rate_limit_per_minute", 60) or 60
+
+    path = request.url.path or ""
+    # Базовый лимит по типу эндпоинта: auth / admin / остальное.
+    if path.startswith("/api/v1/auth"):
+        base_limit = getattr(_settings.rate_limit, "rate_limit_guest", 10) or 10
+    elif path.startswith("/api/v1/admin"):
+        base_limit = getattr(_settings.rate_limit, "rate_limit_admin", 200) or 200
+    else:
+        base_limit = getattr(_settings.rate_limit, "rate_limit_user", 60) or 60
+
+    key = f"rl:{request.client.host if request.client else 'unknown'}:{path.split('/',3)[2] if path.startswith('/api') else 'misc'}"
+    limit = base_limit
     window = 60  # 1 минута
     try:
         pipe = redis.pipeline()

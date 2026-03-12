@@ -4,9 +4,12 @@
 Health, CORS, обработка ошибок, rate limit по 3.1 и 2.1, Prometheus-метрики /metrics.
 """
 import logging
+import subprocess
+import sys
 import time
 import uuid
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request, status
@@ -29,7 +32,29 @@ configure_logging(log_format=settings.log_format, log_level=settings.log_level)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Старт: сидинг админа (идемпотентно), синхронизация агентов из config в БД (7.2)."""
+    """Старт: миграции БД, сидинг админа (идемпотентно), синхронизация агентов из config в БД (7.2)."""
+    logger.info("Application startup: running migrations and seed...")
+    # Применяем миграции (в т.ч. 008 — mfa_enabled/mfa_secret), иначе логин даёт 500
+    app_dir = Path(__file__).resolve().parent.parent
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "alembic", "upgrade", "head"],
+            cwd=str(app_dir),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if proc.returncode != 0:
+            logger.warning(
+                "Alembic upgrade head failed (code=%s): stdout=%s stderr=%s",
+                proc.returncode,
+                proc.stdout or "",
+                proc.stderr or "",
+            )
+        else:
+            logger.info("Alembic migrations applied")
+    except Exception as e:
+        logger.warning("Migrations on startup failed: %s", e)
     try:
         async with async_session_factory() as db:
             await seed_admin(db)

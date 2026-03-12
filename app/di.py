@@ -25,6 +25,7 @@ from app.application.use_cases.auth import (
     LoginUseCase,
     RefreshUseCase,
     RegisterUseCase,
+    MFAVerifyUseCase,
 )
 from app.application.use_cases.admin import (
     AdminCreateAgentUseCase,
@@ -148,6 +149,13 @@ def get_refresh_use_case(
     user_repo: UserRepository = Depends(get_user_repository),
 ) -> RefreshUseCase:
     return RefreshUseCase(db=db, user_repo=user_repo)
+
+
+def get_mfa_verify_use_case(
+    db: AsyncSession = Depends(get_db),
+    user_repo: UserRepository = Depends(get_user_repository),
+) -> MFAVerifyUseCase:
+    return MFAVerifyUseCase(db=db, user_repo=user_repo)
 
 
 # Agents use cases

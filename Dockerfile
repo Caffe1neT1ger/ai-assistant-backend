@@ -16,6 +16,8 @@ COPY . .
 # Импорт app.* и shared.* из текущего каталога
 ENV PYTHONPATH=/app
 ENV API_PORT=8000
+# Логи сразу в stdout (без буфера), чтобы docker logs показывал их
+ENV PYTHONUNBUFFERED=1
 
 EXPOSE 8000
 

@@ -17,6 +17,7 @@ def _user_to_response(user: User) -> UserResponse:
         name=user.name,
         role=user.role or "user",
         is_active=user.is_active,
+        mfa_enabled=user.mfa_enabled,
     )
 
 
