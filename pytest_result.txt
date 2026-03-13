@@ -1,0 +1,84 @@
+﻿============================= test session starts =============================
+platform win32 -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- C:\Program Files\Python313\python.exe
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Windows-11-10.0.26100-SP0', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.12.0', 'asyncio': '1.3.0', 'cov': '7.0.0', 'html': '4.2.0', 'metadata': '3.1.1'}}
+rootdir: C:\FILES\ai-agent-system-3\ai-agent-backend
+configfile: pytest.ini
+plugins: anyio-4.12.0, asyncio-1.3.0, cov-7.0.0, html-4.2.0, metadata-3.1.1
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=session, asyncio_default_test_loop_scope=function
+collecting ... collected 66 items / 14 deselected / 52 selected
+
+tests/test_admin_api.py::test_admin_users_without_token_401 PASSED       [  1%]
+tests/test_admin_api.py::test_admin_users_with_user_role_403 PASSED      [  3%]
+tests/test_admin_api.py::test_admin_agents_without_token_401 PASSED      [  5%]
+tests/test_admin_api.py::test_admin_agents_with_user_role_403 PASSED     [  7%]
+tests/test_admin_api.py::test_admin_audit_logs_without_token_401 PASSED  [  9%]
+tests/test_admin_api.py::test_admin_audit_logs_with_user_role_403 PASSED [ 11%]
+tests/test_agents_api.py::test_agents_list_requires_auth PASSED          [ 13%]
+tests/test_agents_api.py::test_agents_get_requires_auth PASSED           [ 15%]
+tests/test_agents_api.py::test_agents_health_requires_auth PASSED        [ 17%]
+tests/test_agents_loader.py::test_load_agents_file_from_config_dir PASSED [ 19%]
+tests/test_agents_loader.py::test_load_master_agent_file_from_config_dir PASSED [ 21%]
+tests/test_agents_loader.py::test_get_cached_agents_file PASSED          [ 23%]
+tests/test_agents_loader.py::test_get_cached_master_file PASSED          [ 25%]
+tests/test_agents_loader.py::test_invalid_json_raises PASSED             [ 26%]
+tests/test_app.py::test_health_returns_200 PASSED                        [ 28%]
+tests/test_app.py::test_health_ready_returns_200 PASSED                  [ 30%]
+tests/test_app.py::test_docs_available PASSED                            [ 32%]
+tests/test_app.py::test_cors_origin_in_response PASSED                   [ 34%]
+tests/test_app.py::test_error_format_404 PASSED                          [ 36%]
+tests/test_app.py::test_x_request_id_in_response PASSED                  [ 38%]
+tests/test_app.py::test_metrics_returns_prometheus_format PASSED         [ 40%]
+tests/test_auth_api.py::test_register_success PASSED                     [ 42%]
+tests/test_auth_api.py::test_login_returns_tokens PASSED                 [ 44%]
+tests/test_auth_api.py::test_login_invalid_password_401 PASSED           [ 46%]
+tests/test_auth_api.py::test_protected_route_without_token_401 PASSED    [ 48%]
+tests/test_auth_api.py::test_admin_route_with_user_role_403 PASSED       [ 50%]
+tests/test_chat_api.py::test_chat_sessions_require_auth PASSED           [ 51%]
+tests/test_chat_api.py::test_chat_post_message_requires_auth PASSED      [ 53%]
+tests/test_chat_api.py::test_chat_post_message_stream_requires_auth PASSED [ 55%]
+tests/test_chat_api.py::test_chat_get_session_settings_requires_auth PASSED [ 57%]
+tests/test_chat_api.py::test_chat_patch_session_settings_requires_auth PASSED [ 59%]
+tests/test_config.py::test_config_loads_defaults PASSED                  [ 61%]
+tests/test_config.py::test_config_overrides_from_env PASSED              [ 63%]
+tests/test_config.py::test_production_short_secret_key_raises PASSED     [ 65%]
+tests/test_config.py::test_production_auth_disabled_raises PASSED        [ 67%]
+tests/test_config.py::test_cors_origins_list PASSED                      [ 69%]
+tests/test_internal_agent_client.py::test_build_headers PASSED           [ 71%]
+tests/test_internal_agent_client.py::test_call_agent_sends_x_internal_token PASSED [ 73%]
+tests/test_internal_agent_client.py::test_call_agent_403_raises_internal_agent_client_error PASSED [ 75%]
+tests/test_models.py::test_user_creation PASSED                          [ 76%]
+tests/test_models.py::test_chat_session_and_message_relations PASSED     [ 78%]
+tests/test_models.py::test_agent_config_and_routing_rule PASSED          [ 80%]
+tests/test_models.py::test_audit_log_creation PASSED                     [ 82%]
+tests/test_models.py::test_base_metadata_has_tables PASSED               [ 84%]
+tests/test_security.py::test_hash_password_returns_different_from_plain PASSED [ 86%]
+tests/test_security.py::test_verify_password_correct PASSED              [ 88%]
+tests/test_security.py::test_verify_password_incorrect PASSED            [ 90%]
+tests/test_security.py::test_verify_password_none_hash PASSED            [ 92%]
+tests/test_security.py::test_create_access_token_and_verify PASSED       [ 94%]
+tests/test_security.py::test_create_refresh_token_and_verify PASSED      [ 96%]
+tests/test_security.py::test_verify_token_rejects_access_when_refresh_required PASSED [ 98%]
+tests/test_security.py::test_verify_token_rejects_refresh_when_access_required PASSED [100%]
+
+============================== warnings summary ===============================
+shared\schemas\agents_config.py:5
+  C:\FILES\ai-agent-system-3\ai-agent-backend\shared\schemas\agents_config.py:5: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class AgentFromJson(BaseModel):
+
+shared\schemas\agents_config.py:45
+  C:\FILES\ai-agent-system-3\ai-agent-backend\shared\schemas\agents_config.py:45: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.12/migration/
+    class MasterAgentFile(BaseModel):
+
+tests/test_internal_agent_client.py::test_call_agent_sends_x_internal_token
+  C:\FILES\ai-agent-system-3\ai-agent-backend\tests\test_internal_agent_client.py:36: RuntimeWarning: coroutine 'AsyncMockMixin._execute_mock_call' was never awaited
+    await call_agent(
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_security.py::test_hash_password_returns_different_from_plain
+  C:\Users\aakalmikov\AppData\Roaming\Python\Python313\site-packages\passlib\handlers\argon2.py:716: DeprecationWarning: Accessing argon2.__version__ is deprecated and will be removed in a future release. Use importlib.metadata directly to query for argon2-cffi's packaging metadata.
+    _argon2_cffi.__version__, max_version)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+========== 52 passed, 14 deselected, 4 warnings in 159.83s (0:02:39) ==========
