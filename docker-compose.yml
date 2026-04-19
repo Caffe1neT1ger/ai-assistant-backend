@@ -1,5 +1,7 @@
 # AI Agent System — backend + инфраструктура
 # Порты: API 8005, PostgreSQL 5433, Redis 6380, RabbitMQ 5673/15673
+# Перед первым запуском: scripts/ensure_agents_network.ps1 (или .sh) — сеть agents
+# должна существовать (общая с ai-agent-services; см. комментарий к networks внизу).
 # Запуск: docker compose up -d
 
 services:
@@ -83,6 +85,9 @@ services:
     restart: unless-stopped
 
 networks:
+  # Общая сеть с контейнерами агентов (ai-agent-services). Создайте один раз:
+  #   docker network create agents
+  # или scripts/ensure_agents_network.ps1 / .sh
   agents:
     external: true
 
