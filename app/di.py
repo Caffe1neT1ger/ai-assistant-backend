@@ -18,7 +18,6 @@ from app.application.ports.repositories import (
     UserRepository,
     RoutingRuleRepository,
 )
-from app.application.ports.routing_config import RoutingConfigPort
 from app.application.services.master_routing import MasterRoutingService
 from app.application.use_cases.chat import SendMessageUseCase
 from app.application.use_cases.auth import (
@@ -51,7 +50,6 @@ from app.application.use_cases.agents import (
     ListAgentsUseCase,
 )
 from app.application.use_cases.users import UpdateMeUseCase
-from app.infrastructure.config_loader.routing_config import CachedFileRoutingConfig
 from app.infrastructure.external.agent_invoker_http import HttpAgentInvoker
 from app.infrastructure.persistence.database import get_db
 from app.infrastructure.persistence.repositories import (
@@ -93,14 +91,10 @@ def get_message_bookmark_repository(db: AsyncSession = Depends(get_db)) -> Messa
     return SqlAlchemyMessageBookmarkRepository(db)
 
 
-def get_routing_config() -> RoutingConfigPort:
-    return CachedFileRoutingConfig()
-
-
 def get_master_routing_service(
-    config: RoutingConfigPort = Depends(get_routing_config),
+    rule_repo: RoutingRuleRepository = Depends(get_routing_rule_repository),
 ) -> MasterRoutingService:
-    return MasterRoutingService(config)
+    return MasterRoutingService(rule_repo=rule_repo)
 
 
 def get_agent_invoker(
@@ -223,8 +217,9 @@ def get_admin_create_agent_use_case(
 
 def get_admin_update_agent_use_case(
     agent_repo: AgentConfigRepository = Depends(get_agent_config_repository),
+    rule_repo: RoutingRuleRepository = Depends(get_routing_rule_repository),
 ) -> AdminUpdateAgentUseCase:
-    return AdminUpdateAgentUseCase(agent_repo)
+    return AdminUpdateAgentUseCase(agent_repo, rule_repo)
 
 
 def get_admin_delete_agent_use_case(
@@ -235,14 +230,16 @@ def get_admin_delete_agent_use_case(
 
 def get_admin_enable_agent_use_case(
     agent_repo: AgentConfigRepository = Depends(get_agent_config_repository),
+    rule_repo: RoutingRuleRepository = Depends(get_routing_rule_repository),
 ) -> AdminEnableAgentUseCase:
-    return AdminEnableAgentUseCase(agent_repo)
+    return AdminEnableAgentUseCase(agent_repo, rule_repo)
 
 
 def get_admin_disable_agent_use_case(
     agent_repo: AgentConfigRepository = Depends(get_agent_config_repository),
+    rule_repo: RoutingRuleRepository = Depends(get_routing_rule_repository),
 ) -> AdminDisableAgentUseCase:
-    return AdminDisableAgentUseCase(agent_repo)
+    return AdminDisableAgentUseCase(agent_repo, rule_repo)
 
 
 def get_admin_get_routing_rule_use_case(

@@ -115,6 +115,10 @@ class SendMessageResponse(BaseModel):
     role: str = "assistant"
     content: str
     session_id: UUID
+    metadata: dict | None = Field(
+        None,
+        description="agent_id, routing_path, used_agents — маршрут вызова агентов",
+    )
 
 
 # 6.4 Настройки сессии (ТЗ п.8). Лимит доп. промпта настраивается в админке/env, макс. до 5000

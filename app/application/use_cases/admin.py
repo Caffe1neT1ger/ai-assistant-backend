@@ -175,8 +175,13 @@ class AdminCreateAgentUseCase:
 class AdminUpdateAgentUseCase:
     """PATCH /admin/agents/{id}."""
 
-    def __init__(self, agent_repo: AgentConfigRepository) -> None:
+    def __init__(
+        self,
+        agent_repo: AgentConfigRepository,
+        rule_repo: RoutingRuleRepository,
+    ) -> None:
         self._repo = agent_repo
+        self._rule_repo = rule_repo
 
     async def execute(self, id: UUID, payload: dict[str, Any]) -> dict[str, Any] | None:
         agent = await self._repo.get_by_id(id)
@@ -190,6 +195,7 @@ class AdminUpdateAgentUseCase:
                     raise ValueError(
                         "Only one master-agent and one llm-agent are allowed in the system."
                     )
+        was_enabled = agent.is_enabled
         for key in (
             "name",
             "description",
@@ -204,6 +210,11 @@ class AdminUpdateAgentUseCase:
             if key in payload and payload[key] is not None:
                 setattr(agent, key, payload[key])
         await self._repo.update_agent(agent)
+        if "is_enabled" in payload and payload["is_enabled"] is not None:
+            if was_enabled and not agent.is_enabled:
+                await self._rule_repo.set_rules_active_for_agent(agent.id, is_active=False)
+            elif not was_enabled and agent.is_enabled:
+                await self._rule_repo.set_rules_active_for_agent(agent.id, is_active=True)
         return {"id": str(agent.id), "agent_id": agent.agent_id, "is_enabled": agent.is_enabled}
 
 
@@ -226,8 +237,13 @@ class AdminDeleteAgentUseCase:
 class AdminEnableAgentUseCase:
     """POST /admin/agents/{id}/enable."""
 
-    def __init__(self, agent_repo: AgentConfigRepository) -> None:
+    def __init__(
+        self,
+        agent_repo: AgentConfigRepository,
+        rule_repo: RoutingRuleRepository,
+    ) -> None:
         self._repo = agent_repo
+        self._rule_repo = rule_repo
 
     async def execute(self, id: UUID) -> dict[str, Any] | None:
         agent = await self._repo.get_by_id(id)
@@ -235,14 +251,20 @@ class AdminEnableAgentUseCase:
             return None
         agent.is_enabled = True
         await self._repo.update_agent(agent)
+        await self._rule_repo.set_rules_active_for_agent(agent.id, is_active=True)
         return {"id": str(agent.id), "agent_id": agent.agent_id, "is_enabled": True}
 
 
 class AdminDisableAgentUseCase:
     """POST /admin/agents/{id}/disable."""
 
-    def __init__(self, agent_repo: AgentConfigRepository) -> None:
+    def __init__(
+        self,
+        agent_repo: AgentConfigRepository,
+        rule_repo: RoutingRuleRepository,
+    ) -> None:
         self._repo = agent_repo
+        self._rule_repo = rule_repo
 
     async def execute(self, id: UUID) -> dict[str, Any] | None:
         agent = await self._repo.get_by_id(id)
@@ -250,6 +272,7 @@ class AdminDisableAgentUseCase:
             return None
         agent.is_enabled = False
         await self._repo.update_agent(agent)
+        await self._rule_repo.set_rules_active_for_agent(agent.id, is_active=False)
         return {"id": str(agent.id), "agent_id": agent.agent_id, "is_enabled": False}
 
 

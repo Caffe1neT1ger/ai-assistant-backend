@@ -49,7 +49,14 @@ async def call_agent(
                 status_code=403,
                 response_body=response.text,
             )
-        response.raise_for_status()
+        if response.status_code >= 400:
+            body = (response.text or "").strip()
+            snippet = body[:1200] if body else ""
+            raise InternalAgentClientError(
+                f"Agent HTTP {response.status_code} at {url}: {snippet}",
+                status_code=response.status_code,
+                response_body=body,
+            )
         return response.json()
 
 

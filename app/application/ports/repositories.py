@@ -3,12 +3,10 @@ Repository protocols (dependency inversion).
 Use cases depend on these; infrastructure provides implementations.
 """
 
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 from uuid import UUID
 
-# ORM types: use cases may receive domain-like objects; repos work with ORM or DTOs.
-# Type vars or Any for ORM models to avoid importing SQLAlchemy in application layer.
-from typing import Any
+from app.application.ports.routing_config import RoutingRuleDto
 
 
 @runtime_checkable
@@ -167,6 +165,16 @@ class RoutingRuleRepository(Protocol):
 
     async def list_active_rules_with_agents(self) -> list[tuple[Any, Any]]:
         """List (RoutingRule, AgentConfig) for is_active rules, joined with agent."""
+        ...
+
+    async def list_active_routing_dtos(self) -> list[RoutingRuleDto]:
+        """Правила для Master: is_active у правила и is_enabled у агента; приоритет по убыванию."""
+        ...
+
+    async def set_rules_active_for_agent(
+        self, agent_config_id: UUID, *, is_active: bool
+    ) -> int:
+        """Проставить is_active всем правилам с agent_id=agent_config_id. Число обновлённых правил."""
         ...
 
     async def list_all(

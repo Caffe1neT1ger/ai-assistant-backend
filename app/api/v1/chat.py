@@ -259,6 +259,7 @@ async def send_message(
         role="assistant",
         content=assistant_text,
         session_id=assistant_msg.session_id,
+        metadata=getattr(assistant_msg, "metadata_", None),
     )
 
 
@@ -300,7 +301,7 @@ async def send_message_stream(
     но на уровне HTTP мы отдаём ответ по частям с небольшими паузами между чанками,
     чтобы пользователь видел постепенное появление текста.
     """
-    assistant_text, _user_msg, _assistant_msg = await use_case.execute(
+    assistant_text, _user_msg, assistant_msg = await use_case.execute(
         session_id=body.session_id,
         user_id=current_user.id,
         message=body.message,
@@ -315,6 +316,7 @@ async def send_message_stream(
         logger.exception("Failed to commit chat messages before streaming")
         raise
     text = assistant_text or ""
+    meta = getattr(assistant_msg, "metadata_", None)
     # Более мелкие чанки и быстрая пауза для эффекта "как в ChatGPT"
     chunk_size = 40
 
@@ -330,7 +332,10 @@ async def send_message_stream(
                 yield f"event: message\ndata: {json.dumps({'content': part, 'done': done})}\n\n"
                 # Небольшая задержка для более плавного, но шустрого вывода
                 await asyncio.sleep(0.015)
-        yield f"event: done\ndata: {json.dumps({'done': True})}\n\n"
+        done_payload: dict = {"done": True}
+        if meta is not None:
+            done_payload["metadata"] = meta
+        yield f"event: done\ndata: {json.dumps(done_payload)}\n\n"
 
     return StreamingResponse(
         event_stream(),

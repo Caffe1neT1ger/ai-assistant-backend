@@ -1,32 +1,41 @@
 """
 Master routing service (Application layer).
 
-Selects agent_id based on keywords/patterns and priority from RoutingConfigPort.
-Replicates current behaviour from app.api.v1.chat._resolve_master_agent.
+Выбор agent_id по ключевым словам/regex и приоритету. Правила читаются из БД
+(`routing_rules` + `agent_configs`): учитываются только активные правила (`is_active`)
+и включённые агенты (`is_enabled`). Fallback — из кэша `master_agent.json`.
 """
 
 from __future__ import annotations
 
 import re
-from typing import Iterable
+from typing import TYPE_CHECKING
 
-from app.application.ports.routing_config import RoutingConfigPort, RoutingRuleDto
+from shared.core.agents_loader import get_cached_master_file
+
+if TYPE_CHECKING:
+    from app.application.ports.repositories import RoutingRuleRepository
 
 
 class MasterRoutingService:
-    def __init__(self, config: RoutingConfigPort) -> None:
-        self._config = config
+    def __init__(self, rule_repo: RoutingRuleRepository) -> None:
+        self._rule_repo = rule_repo
 
-    def resolve_agent_id(self, message: str) -> str:
-        """
-        Return agent_id based on rules or fallback.
+    def _fallback_agent_id(self) -> str:
+        master = get_cached_master_file()
+        if master and master.routing and master.routing.fallback_agent:
+            return master.routing.fallback_agent
+        return "agent-llm"
 
-        - Match if any keyword is a substring (case-insensitive) OR any regex matches.
-        - If multiple rules match, pick one with highest priority.
-        - If none match, return fallback from config.
+    async def resolve_agent_id(self, message: str) -> str:
         """
-        rules: Iterable[RoutingRuleDto] = self._config.get_rules()
-        fallback = self._config.get_fallback_agent_id()
+        Вернуть agent_id по правилам из БД или fallback.
+
+        Совпадение: подстрока keyword (без учёта регистра) ИЛИ совпадение regex.
+        При нескольких правилах — максимальный priority.
+        """
+        rules = await self._rule_repo.list_active_routing_dtos()
+        fallback = self._fallback_agent_id()
         msg_lower = message.lower()
         candidates: list[tuple[int, str]] = []
         for r in rules:
@@ -49,4 +58,3 @@ class MasterRoutingService:
             return fallback
         candidates.sort(key=lambda x: -x[0])
         return candidates[0][1]
-

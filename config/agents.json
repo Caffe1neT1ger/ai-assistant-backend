@@ -25,7 +25,7 @@
       "category": "llm",
       "required_roles": ["user", "admin"],
       "config": {
-        "service_url": "http://ai-agent-llm:8004",
+        "service_url": "http://llm-agent:8004",
         "timeout": 120,
         "default_model": "openai/gpt-oss-120b",
         "temperature": 0.7,
@@ -43,7 +43,7 @@
       "category": "rag",
       "required_roles": ["user", "admin"],
       "config": {
-        "service_url": "http://ai-agent-rag:8002",
+        "service_url": "http://rag-agent:8002",
         "timeout": 60,
         "default_system_prompt": "Ты — продвинутый ассистент, который отвечает, опираясь на документы из корпоративной базы знаний. Если данных недостаточно, честно сообщай об этом и не выдумывай факты."
       }
@@ -58,7 +58,7 @@
       "category": "external",
       "required_roles": ["user", "admin"],
       "config": {
-        "service_url": "http://ai-agent-atlassian:8001",
+        "service_url": "http://atlassian-agent:8001",
         "timeout": 30,
         "default_system_prompt": "Ты ассистент по Confluence/Jira: помогаешь находить и объяснять задачи, статьи и тикеты, не нарушая прав доступа."
       }
@@ -73,7 +73,7 @@
       "category": "external",
       "required_roles": ["user", "admin"],
       "config": {
-        "service_url": "http://ai-agent-web-search:8003",
+        "service_url": "http://web-search-agent:8003",
         "timeout": 95,
         "default_system_prompt": "Ты ассистент веб-поиска. Используй внешние источники, но формулируй ответы аккуратно и указывай, что информация основана на открытых данных."
       }
@@ -88,7 +88,7 @@
       "category": "rag",
       "required_roles": ["user", "admin"],
       "config": {
-        "service_url": "http://ai-agent-fstec-kb-agent:8007",
+        "service_url": "http://fstec-kb-agent:8007",
         "timeout": 60,
         "default_system_prompt": "Ты ассистент по базе знаний ФСТЭК. Отвечай на основе документов и нормативов, не выдумывай факты."
       }

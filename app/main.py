@@ -18,6 +18,13 @@ from fastapi.responses import JSONResponse
 from prometheus_client import Counter, Histogram, make_asgi_app
 
 from app.api.v1 import api_router
+from app.domain.exceptions import (
+    AgentNotFoundError,
+    AgentNoServiceUrlError,
+    InternalAgentUnavailableError,
+    InternalSecretNotConfiguredError,
+    SessionNotFoundError,
+)
 from shared.core.config import get_settings
 from shared.core.database import async_session_factory
 from shared.core.agents_loader import sync_agents_to_db, _config_dir
@@ -124,6 +131,33 @@ def error_response(status_code: int, error: str, message: str, details: dict | N
     if details is not None:
         body["details"] = details
     return JSONResponse(status_code=status_code, content=body)
+
+
+@app.exception_handler(SessionNotFoundError)
+async def session_not_found_domain(request: Request, exc: SessionNotFoundError) -> JSONResponse:
+    return error_response(status.HTTP_404_NOT_FOUND, "NOT_FOUND", exc.message)
+
+
+@app.exception_handler(InternalAgentUnavailableError)
+async def internal_agent_unavailable(request: Request, exc: InternalAgentUnavailableError) -> JSONResponse:
+    logger.warning("Internal agent unavailable: %s", exc.message)
+    return error_response(status.HTTP_503_SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE", exc.message)
+
+
+@app.exception_handler(InternalSecretNotConfiguredError)
+async def internal_secret_missing(request: Request, exc: InternalSecretNotConfiguredError) -> JSONResponse:
+    logger.error("INTERNAL_SERVICE_SECRET not configured: %s", exc.message)
+    return error_response(status.HTTP_503_SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE", exc.message)
+
+
+@app.exception_handler(AgentNotFoundError)
+async def agent_not_found_domain(request: Request, exc: AgentNotFoundError) -> JSONResponse:
+    return error_response(status.HTTP_404_NOT_FOUND, "NOT_FOUND", exc.message)
+
+
+@app.exception_handler(AgentNoServiceUrlError)
+async def agent_no_service_url(request: Request, exc: AgentNoServiceUrlError) -> JSONResponse:
+    return error_response(status.HTTP_502_BAD_GATEWAY, "BAD_GATEWAY", exc.message)
 
 
 @app.exception_handler(404)

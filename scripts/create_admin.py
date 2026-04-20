@@ -17,7 +17,7 @@ from shared.core.database import async_session_factory
 from shared.core.security import hash_password
 from shared.models.user import User
 
-ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "admin@cloud.ru")
+ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "admin_dev@cloud.ru")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "Admin123!")
 ADMIN_NAME = os.environ.get("ADMIN_NAME", "Administrator")
 

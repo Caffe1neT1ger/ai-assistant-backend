@@ -20,6 +20,7 @@ from app.application.ports.repositories import (
     SessionRepository,
     UserRepository,
 )
+from app.application.ports.routing_config import RoutingRuleDto
 from app.infrastructure.persistence import models
 
 
@@ -313,6 +314,43 @@ class SqlAlchemyRoutingRuleRepository(RoutingRuleRepository):
         )
         rows: Sequence[tuple[Any, Any]] = result.all()
         return list(rows)
+
+    async def list_active_routing_dtos(self) -> list[RoutingRuleDto]:
+        result = await self._db.execute(
+            select(models.RoutingRule, models.AgentConfig)
+            .join(models.AgentConfig, models.RoutingRule.agent_id == models.AgentConfig.id)
+            .where(
+                models.RoutingRule.is_active == True,  # noqa: E712
+                models.AgentConfig.is_enabled == True,  # noqa: E712
+            )
+            .order_by(models.RoutingRule.priority.desc(), models.RoutingRule.id.asc())
+        )
+        out: list[RoutingRuleDto] = []
+        for rule, agent in result.all():
+            out.append(
+                RoutingRuleDto(
+                    agent_id=agent.agent_id,
+                    keywords=list(rule.keywords or []),
+                    patterns=list(rule.patterns or []),
+                    priority=int(rule.priority or 0),
+                )
+            )
+        return out
+
+    async def set_rules_active_for_agent(
+        self, agent_config_id: UUID, *, is_active: bool
+    ) -> int:
+        res = await self._db.execute(
+            select(models.RoutingRule).where(
+                models.RoutingRule.agent_id == agent_config_id
+            )
+        )
+        rules = list(res.scalars().all())
+        for rule in rules:
+            rule.is_active = is_active
+        if rules:
+            await self._db.flush()
+        return len(rules)
 
     async def list_all(
         self, *, offset: int = 0, limit: int = 100

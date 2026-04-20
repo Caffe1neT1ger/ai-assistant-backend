@@ -36,6 +36,20 @@ def _sanitize_assistant_response(text: str) -> str:
     return cleaned
 
 
+def _assistant_message_metadata(final_agent_id: str, routing_path: list[str]) -> dict[str, Any]:
+    """Метаданные ответа ассистента: финальный агент, полный маршрут, used_agents = routing_path (совместимость)."""
+    return {
+        "agent_id": final_agent_id,
+        "routing_path": routing_path,
+        "used_agents": routing_path,
+    }
+
+
+def _used_master_routing(requested_agent_id: str | None) -> bool:
+    """True, если выбор агента шёл через правила master (пустой agent_id или явный agent-master)."""
+    return requested_agent_id is None or requested_agent_id == "agent-master"
+
+
 class SendMessageUseCase:
     """
     Orchestrates:
@@ -110,6 +124,7 @@ class SendMessageUseCase:
         agent_id: str | None,
         options: dict | None,
     ) -> tuple[str, Any, Any]:
+        requested_agent_id = agent_id
         session = await self._session_repo.get_by_id_and_user(session_id, user_id)
         if not session:
             raise SessionNotFoundError("Session not found")
@@ -150,7 +165,7 @@ class SendMessageUseCase:
 
         target_agent_id: str | None = agent_id
         if not target_agent_id or target_agent_id == "agent-master":
-            target_agent_id = self._routing.resolve_agent_id(message)
+            target_agent_id = await self._routing.resolve_agent_id(message)
 
         assistant_text: str
         msg_metadata: dict | None = None
@@ -158,6 +173,7 @@ class SendMessageUseCase:
             assistant_text = (
                 "Сообщение получено. (Укажите agent_id или используйте agent-master для авто-выбора агента.)"
             )
+            msg_metadata = None
         elif target_agent_id == "agent-llm":
             # LLM Router: вызвать agent-llm в mode=route, по metadata.route делегировать или взять ответ
             # Master Agent: только дополняем системный промпт из конфига, не заменяем целиком
@@ -193,16 +209,19 @@ class SendMessageUseCase:
                     assistant_text = await self._invoker.invoke(
                         chosen_id, message, effective_opts, context=context
                     )
-                    # В metadata.agent_id сохраняем фактического исполнителя,
-                    # а в used_agents — цепочку маршрутизации (router + агент).
-                    msg_metadata = {
-                        "agent_id": chosen_id,
-                        "used_agents": ["agent-llm", chosen_id],
-                    }
+                    mp = _used_master_routing(requested_agent_id)
+                    path = (
+                        ["agent-master", "agent-llm", chosen_id]
+                        if mp
+                        else ["agent-llm", chosen_id]
+                    )
+                    msg_metadata = _assistant_message_metadata(chosen_id, path)
                 else:
                     raw = (full.get("response") or "").strip() or ""
                     assistant_text = _sanitize_assistant_response(raw) or "[Пустой ответ LLM.]"
-                    msg_metadata = {"agent_id": "agent-llm"}
+                    mp = _used_master_routing(requested_agent_id)
+                    path = ["agent-master", "agent-llm"] if mp else ["agent-llm"]
+                    msg_metadata = _assistant_message_metadata("agent-llm", path)
             except Exception:
                 # при ошибке route-вызова — прямой answer через agent-llm
                 effective_opts = await self._build_effective_options(
@@ -211,7 +230,9 @@ class SendMessageUseCase:
                 assistant_text = await self._invoker.invoke(
                     "agent-llm", message, effective_opts, context=context
                 )
-                msg_metadata = {"agent_id": "agent-llm"}
+                mp = _used_master_routing(requested_agent_id)
+                path = ["agent-master", "agent-llm"] if mp else ["agent-llm"]
+                msg_metadata = _assistant_message_metadata("agent-llm", path)
         else:
             effective_opts = await self._build_effective_options(
                 session, target_agent_id, options
@@ -222,7 +243,13 @@ class SendMessageUseCase:
             assistant_text = _sanitize_assistant_response(raw or "")
             if not assistant_text:
                 assistant_text = "[Пустой ответ агента.]"
-            msg_metadata = {"agent_id": target_agent_id}
+            mp = _used_master_routing(requested_agent_id)
+            path = (
+                ["agent-master", target_agent_id]
+                if mp
+                else [target_agent_id]
+            )
+            msg_metadata = _assistant_message_metadata(target_agent_id, path)
 
         assistant_msg = await self._message_repo.create(
             session_id=session.id,
