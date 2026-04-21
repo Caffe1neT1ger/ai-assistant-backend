@@ -77,16 +77,30 @@ class SendMessageUseCase:
         self._agent_repo = agent_repo
         self._bookmark_repo = bookmark_repo
 
-    def _delegateable_agents_for_route(self, agents: list[Any]) -> list[dict]:
-        """Список агентов с service_url, кроме master и llm, для mode=route."""
+    def _delegateable_agents_for_route(
+        self, agents: list[Any], allowed_agent_ids: set[str] | None = None
+    ) -> list[dict]:
+        """Список агентов с service_url, кроме master/llm, для mode=route."""
         out: list[dict] = []
         for a in agents:
             aid = getattr(a, "agent_id", None) or (a.get("agent_id") if isinstance(a, dict) else None)
             if not aid or aid in DELEGATEABLE_MASTER_IDS:
                 continue
+            if allowed_agent_ids is not None and aid not in allowed_agent_ids:
+                continue
+            name = getattr(a, "name", None) or (a.get("name") if isinstance(a, dict) else None) or aid
+            description = (
+                getattr(a, "description", None)
+                or (a.get("description") if isinstance(a, dict) else None)
+                or ""
+            )
+            category = getattr(a, "category", None) or (a.get("category") if isinstance(a, dict) else None) or ""
             cfg = getattr(a, "config", None) or (a.get("config") if isinstance(a, dict) else {}) or {}
             if cfg.get("service_url"):
-                out.append({"id": aid})
+                short_desc = f"{name}. {description}".strip(". ").strip()
+                if category:
+                    short_desc = f"{short_desc}. Категория: {category}".strip()
+                out.append({"id": aid, "description": short_desc[:280]})
         return out
 
     async def _build_effective_options(
@@ -114,6 +128,27 @@ class SendMessageUseCase:
     def _build_context(self, messages: list[Any]) -> list[dict]:
         """Сборка контекста для агента: список {role, content} (план 4.2)."""
         return [{"role": getattr(m, "role", "user"), "content": getattr(m, "content", "") or ""} for m in messages]
+
+    async def _resolve_delegateable_agent_ids(self) -> set[str]:
+        """
+        Возвращает список agent_id, доступных для делегирования из Master Agent.
+
+        Приоритет:
+        1) `agent-master.config.delegate_agent_ids` (если явно настроен список)
+        2) активные правила маршрутизации (обратная совместимость)
+        """
+        master_agent = await self._agent_repo.get_by_agent_id("agent-master")
+        master_config = (master_agent.config or {}) if master_agent else {}
+        configured_ids = master_config.get("delegate_agent_ids")
+        if isinstance(configured_ids, list):
+            cleaned = {
+                str(item).strip()
+                for item in configured_ids
+                if isinstance(item, str) and str(item).strip()
+            }
+            if cleaned:
+                return cleaned
+        return await self._routing.list_delegateable_agent_ids()
 
     async def execute(
         self,
@@ -185,9 +220,30 @@ class SendMessageUseCase:
             if extra:
                 master_prompt = (master_prompt.strip() + "\n\n" + extra).strip() or master_prompt
             all_enabled = await self._agent_repo.list_enabled()
-            delegateable = self._delegateable_agents_for_route(all_enabled)
+            allowed_delegate_ids = await self._resolve_delegateable_agent_ids()
+            delegateable = self._delegateable_agents_for_route(
+                all_enabled, allowed_agent_ids=allowed_delegate_ids
+            )
             llm_agent = await self._agent_repo.get_by_agent_id("agent-llm")
             llm_config = (llm_agent.config or {}) if llm_agent else {}
+            # Если делегировать некому, по умолчанию отвечает сам LLM Agent.
+            if not delegateable:
+                effective_opts = await self._build_effective_options(
+                    session, "agent-llm", options
+                )
+                assistant_text = await self._invoker.invoke(
+                    "agent-llm", message, effective_opts, context=context
+                )
+                mp = _used_master_routing(requested_agent_id)
+                path = ["agent-master", "agent-llm"] if mp else ["agent-llm"]
+                msg_metadata = _assistant_message_metadata("agent-llm", path)
+                assistant_msg = await self._message_repo.create(
+                    session_id=session.id,
+                    role="assistant",
+                    content=assistant_text,
+                    metadata_=msg_metadata,
+                )
+                return assistant_text, user_msg, assistant_msg
             route_options = {
                 **(options or {}),
                 "mode": "route",

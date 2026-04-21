@@ -58,3 +58,13 @@ class MasterRoutingService:
             return fallback
         candidates.sort(key=lambda x: -x[0])
         return candidates[0][1]
+
+    async def list_delegateable_agent_ids(self) -> set[str]:
+        """
+        Возвращает набор agent_id, разрешённых для делегирования Master/LLM.
+
+        Источник — активные правила маршрутизации из БД. Если правила для агента
+        отключены, агент не должен попадать в LLM route-mode делегирование.
+        """
+        rules = await self._rule_repo.list_active_routing_dtos()
+        return {r.agent_id for r in rules if r.agent_id}

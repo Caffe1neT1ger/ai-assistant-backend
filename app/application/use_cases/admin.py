@@ -183,10 +183,24 @@ class AdminUpdateAgentUseCase:
         self._repo = agent_repo
         self._rule_repo = rule_repo
 
+    @staticmethod
+    def _extract_delegate_ids(config: Any) -> set[str]:
+        if not isinstance(config, dict):
+            return set()
+        raw = config.get("delegate_agent_ids")
+        if not isinstance(raw, list):
+            return set()
+        return {
+            str(item).strip()
+            for item in raw
+            if isinstance(item, str) and str(item).strip()
+        }
+
     async def execute(self, id: UUID, payload: dict[str, Any]) -> dict[str, Any] | None:
         agent = await self._repo.get_by_id(id)
         if not agent:
             return None
+        prev_delegate_ids = self._extract_delegate_ids(getattr(agent, "config", None))
         if "agent_type" in payload and payload["agent_type"] is not None:
             new_type = payload["agent_type"]
             if new_type in (AGENT_TYPE_MASTER, AGENT_TYPE_LLM):
@@ -210,6 +224,36 @@ class AdminUpdateAgentUseCase:
             if key in payload and payload[key] is not None:
                 setattr(agent, key, payload[key])
         await self._repo.update_agent(agent)
+
+        # Для Master Agent: если агент исключён из delegate_agent_ids,
+        # деактивируем все routing rules, связанные с этим агентом.
+        if getattr(agent, "agent_id", None) == "agent-master":
+            next_delegate_ids = self._extract_delegate_ids(getattr(agent, "config", None))
+            removed_delegate_ids = prev_delegate_ids - next_delegate_ids
+            for removed_agent_id in removed_delegate_ids:
+                removed_agent = await self._repo.get_by_agent_id_any(removed_agent_id)
+                if removed_agent:
+                    await self._rule_repo.set_rules_active_for_agent(
+                        removed_agent.id, is_active=False
+                    )
+
+            # Если delegate_agent_ids передан явно в payload — считаем это
+            # источником истины для делегирования и выключаем правила у всех
+            # агентов, не входящих в этот список.
+            payload_config = payload.get("config")
+            if isinstance(payload_config, dict) and "delegate_agent_ids" in payload_config:
+                active_rule_dtos = await self._rule_repo.list_active_routing_dtos()
+                for dto in active_rule_dtos:
+                    delegated_agent_id = getattr(dto, "agent_id", None)
+                    if not delegated_agent_id:
+                        continue
+                    if delegated_agent_id not in next_delegate_ids:
+                        delegated_agent = await self._repo.get_by_agent_id_any(delegated_agent_id)
+                        if delegated_agent:
+                            await self._rule_repo.set_rules_active_for_agent(
+                                delegated_agent.id, is_active=False
+                            )
+
         if "is_enabled" in payload and payload["is_enabled"] is not None:
             if was_enabled and not agent.is_enabled:
                 await self._rule_repo.set_rules_active_for_agent(agent.id, is_active=False)
